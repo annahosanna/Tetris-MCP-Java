@@ -145,6 +145,33 @@ public final class TetrisEngine {
   }
 
   /**
+   * Advances the active piece downward by a single row (one gravity tick),
+   * locking the piece and spawning the next tetromino if downward movement is blocked.
+   *
+   * @param state current game state
+   * @return updated {@link GameState}
+   */
+  public GameState tickGravity(GameState state) {
+    if (state.gameOver()) {
+      return state;
+    }
+
+    GameState nextTurn = new GameState(
+      state.board(),
+      state.activePiece(),
+      state.rotation(),
+      state.pieceX(),
+      state.pieceY(),
+      state.score(),
+      state.linesCleared(),
+      state.turn() + 1,
+      false
+    );
+
+    return applyGravityStep(nextTurn);
+  }
+
+  /**
    * Renders the board with the active piece overlaid as an ASCII grid string.
    * Locked blocks are rendered as {@code #}, the active falling piece as {@code @},
    * and empty cells as {@code .}.
@@ -305,7 +332,6 @@ public final class TetrisEngine {
     Tetromino nextPiece = Tetromino.random();
     int spawnX = (GameState.COLS - nextPiece.matrix(0)[0].length) / 2;
     boolean gameOver = !isValidPosition(compacted, nextPiece, 0, spawnX, 0);
-
     return new GameState(
       compacted,
       nextPiece,

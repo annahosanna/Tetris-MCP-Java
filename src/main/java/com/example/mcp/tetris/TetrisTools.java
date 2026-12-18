@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * Defines and implements the stateless MCP tools for Tetris:
- * {@code help}, {@code drop_piece}, {@code rotate_piece}, {@code get_gameboard}, and {@code current_piece_type}.
+ * {@code help}, {@code drop_piece}, {@code rotate_piece}, {@code tick_gravity}, {@code get_gameboard}, and {@code current_piece_type}.
  */
 public final class TetrisTools {
 
@@ -28,7 +28,7 @@ public final class TetrisTools {
   - This server is completely stateless and stores no sessions in memory.
   - Start a new game by calling `get_gameboard` (or `current_piece_type`) with empty arguments `{}` (omitting `state`).
   - Every game tool returns a signed, Gzip-compressed Base64 `state` token.
-  - Pass that exact `state` token into your next tool call (`rotate_piece`, `drop_piece`, `get_gameboard`, or `current_piece_type`).
+  - Pass that exact `state` token into your next tool call (`rotate_piece`, `drop_piece`, `tick_gravity`, `get_gameboard`, or `current_piece_type`).
   - Modifying or truncating the `state` token will fail HMAC-SHA256 verification.
 
   HOW TO PLAY (TURN-BY-TURN):
@@ -36,6 +36,7 @@ public final class TetrisTools {
   - `current_piece_type`: Inspect the active falling piece type, rotation (0-3), and coordinates.
   - `rotate_piece`: Rotate the active piece (`clockwise` or `counterclockwise`) with wall kicks and advance gravity by 1 row.
   - `drop_piece`: Shift horizontally via `delta_x` (-9 to +9) and either lock immediately at the bottom (`hard_drop: true`, default) or drop 1 row (`hard_drop: false`).
+  - `tick_gravity`: Drop the active piece straight down by 1 row (locking it and spawning the next piece if blocked), intended for external timed gravity loops.
 
   GAME OVER CRITERIA:
   - The game ends (`game_over: true`) when the board fills up high enough that a newly spawned piece collides with existing locked blocks (`#`) at the top spawn rows.
@@ -129,6 +130,19 @@ public final class TetrisTools {
   }
   """;
 
+  private static final String REQUIRED_STATE_INPUT_SCHEMA_JSON = """
+  {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "description": "Signed state token from the previous turn."
+      }
+    },
+    "required": ["state"]
+  }
+  """;
+
   private static final String ROTATE_INPUT_SCHEMA_JSON = """
   {
     "type": "object",
@@ -210,7 +224,8 @@ public final class TetrisTools {
       buildGetGameboardTool(),
       buildCurrentPieceTypeTool(),
       buildRotatePieceTool(),
-      buildDropPieceTool()
+      buildDropPieceTool(),
+      buildTickGravityTool()
     );
   }
 
@@ -239,10 +254,10 @@ public final class TetrisTools {
             "get_gameboard",
             "current_piece_type",
             "rotate_piece",
-            "drop_piece"
+            "drop_piece",
+            "tick_gravity"
           )
         );
-
         return McpSchema.CallToolResult.builder()
           .addTextContent(HELP_TEXT)
           .structuredContent(structured)
@@ -369,6 +384,35 @@ public final class TetrisTools {
           boolean hardDrop =
             args == null || !(args.get("hard_drop") instanceof Boolean b) || b;
           GameState next = engine.dropPiece(current, deltaX, hardDrop);
+          return buildToolResult(next);
+        })
+      )
+      .build();
+  }
+
+  /**
+   * Builds the {@code tick_gravity} tool specification for advancing the active piece by one row.
+   *
+   * @return tool specification
+   */
+  private McpStatelessServerFeatures.SyncToolSpecification buildTickGravityTool() {
+    return McpStatelessServerFeatures.SyncToolSpecification.builder()
+      .tool(
+        McpSchema.Tool.builder(
+          "tick_gravity",
+          jsonMapper,
+          REQUIRED_STATE_INPUT_SCHEMA_JSON
+        )
+          .description(
+            "Drops the active Tetris piece by one row (locking it if blocked) and returns the updated board and signed state token."
+          )
+          .outputSchema(outputSchemaMap)
+          .build()
+      )
+      .callHandler((ctx, req) ->
+        executeSafely(() -> {
+          GameState current = requireValidState(req.arguments());
+          GameState next = engine.tickGravity(current);
           return buildToolResult(next);
         })
       )
