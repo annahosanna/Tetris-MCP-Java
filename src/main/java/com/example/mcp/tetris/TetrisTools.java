@@ -11,9 +11,61 @@ import java.util.Map;
 
 /**
  * Defines and implements the stateless MCP tools for Tetris:
- * {@code drop_piece}, {@code rotate_piece}, {@code get_gameboard}, and {@code current_piece_type}.
+ * {@code help}, {@code drop_piece}, {@code rotate_piece}, {@code get_gameboard}, and {@code current_piece_type}.
  */
 public final class TetrisTools {
+
+  private static final String HELP_TEXT = """
+  === STATELESS TURN-BASED TETRIS MCP SERVER ===
+
+  OBJECTIVE:
+  - Complete and clear as many horizontal rows as possible (and maximize your score) before the board fills up by moving, rotating, and dropping falling tetrominoes (I, O, T, S, Z, J, L) in a 20-row by 10-column well.
+  - Fill any complete horizontal row of 10 locked blocks (`#`) to remove that row from the board; all rows above it shift down by one row to fill the space, `lines_cleared` increments, and points are awarded:
+    * 1 line = 100 pts | 2 lines = 300 pts | 3 lines = 500 pts | 4 lines (Tetris) = 800 pts
+    * Hard drops also award +2 points per row dropped.
+
+  HOW TO INITIALIZE STATE:
+  - This server is completely stateless and stores no sessions in memory.
+  - Start a new game by calling `get_gameboard` (or `current_piece_type`) with empty arguments `{}` (omitting `state`).
+  - Every game tool returns a signed, Gzip-compressed Base64 `state` token.
+  - Pass that exact `state` token into your next tool call (`rotate_piece`, `drop_piece`, `get_gameboard`, or `current_piece_type`).
+  - Modifying or truncating the `state` token will fail HMAC-SHA256 verification.
+
+  HOW TO PLAY (TURN-BY-TURN):
+  - `get_gameboard`: Inspect the 20x10 ASCII grid ('#' = locked block, '@' = active piece, '.' = empty) or initialize a new game when `state` is omitted.
+  - `current_piece_type`: Inspect the active falling piece type, rotation (0-3), and coordinates.
+  - `rotate_piece`: Rotate the active piece (`clockwise` or `counterclockwise`) with wall kicks and advance gravity by 1 row.
+  - `drop_piece`: Shift horizontally via `delta_x` (-9 to +9) and either lock immediately at the bottom (`hard_drop: true`, default) or drop 1 row (`hard_drop: false`).
+
+  GAME OVER CRITERIA:
+  - The game ends (`game_over: true`) when the board fills up high enough that a newly spawned piece collides with existing locked blocks (`#`) at the top spawn rows.
+  - Once `game_over` is `true`, no new pieces spawn and the board freezes; call `get_gameboard` without `state` (`{}`) to start a fresh game.
+  """;
+
+  private static final String EMPTY_INPUT_SCHEMA_JSON = """
+  {
+    "type": "object",
+    "properties": {}
+  }
+  """;
+
+  private static final String HELP_OUTPUT_SCHEMA_JSON = """
+  {
+    "type": "object",
+    "properties": {
+      "instructions": {
+        "type": "string",
+        "description": "Complete rules, objective, state initialization steps, and game-over criteria."
+      },
+      "tools": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Available Tetris MCP tool names."
+      }
+    },
+    "required": ["instructions", "tools"]
+  }
+  """;
 
   private static final String OUTPUT_SCHEMA_JSON = """
   {
@@ -123,6 +175,7 @@ public final class TetrisTools {
   private final StateTokenCodec codec;
   private final McpJsonMapper jsonMapper;
   private final Map<String, Object> outputSchemaMap;
+  private final Map<String, Object> helpOutputSchemaMap;
 
   /**
    * Constructs the MCP tool factory with the game engine, state codec, and JSON mapper.
@@ -140,6 +193,10 @@ public final class TetrisTools {
     this.codec = codec;
     this.jsonMapper = jsonMapper;
     this.outputSchemaMap = parseSchemaMap(jsonMapper, OUTPUT_SCHEMA_JSON);
+    this.helpOutputSchemaMap = parseSchemaMap(
+      jsonMapper,
+      HELP_OUTPUT_SCHEMA_JSON
+    );
   }
 
   /**
@@ -149,11 +206,50 @@ public final class TetrisTools {
    */
   public List<McpStatelessServerFeatures.SyncToolSpecification> specifications() {
     return List.of(
+      buildHelpTool(),
       buildGetGameboardTool(),
       buildCurrentPieceTypeTool(),
       buildRotatePieceTool(),
       buildDropPieceTool()
     );
+  }
+
+  /**
+   * Builds the {@code help} tool specification explaining rules, state initialization, and game-over criteria.
+   *
+   * @return tool specification
+   */
+  private McpStatelessServerFeatures.SyncToolSpecification buildHelpTool() {
+    return McpStatelessServerFeatures.SyncToolSpecification.builder()
+      .tool(
+        McpSchema.Tool.builder("help", jsonMapper, EMPTY_INPUT_SCHEMA_JSON)
+          .description(
+            "Explains how to play turn-based Tetris, the objective, how to initialize and pass the signed state token, and the game-over criteria."
+          )
+          .outputSchema(helpOutputSchemaMap)
+          .build()
+      )
+      .callHandler((ctx, req) -> {
+        Map<String, Object> structured = new LinkedHashMap<>();
+        structured.put("instructions", HELP_TEXT);
+        structured.put(
+          "tools",
+          List.of(
+            "help",
+            "get_gameboard",
+            "current_piece_type",
+            "rotate_piece",
+            "drop_piece"
+          )
+        );
+
+        return McpSchema.CallToolResult.builder()
+          .addTextContent(HELP_TEXT)
+          .structuredContent(structured)
+          .isError(false)
+          .build();
+      })
+      .build();
   }
 
   /**
