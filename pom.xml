@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<project
+  xmlns="http://apache.org"
+  xmlns:xsi="http://w3.org"
+  xsi:schemaLocation="http://apache.org https://apache.org"
+>
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example.mcp</groupId>
+    <artifactId>tetris-mcp-server</artifactId>
+    <version>1.0.0</version>
+
+    <properties>
+        <maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <vertx.version>5.2.4</vertx.version>
+        <mcp.sdk.version>2.2.1</mcp.sdk.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vertx</groupId>
+            <artifactId>vertx-web</artifactId>
+            <version>${vertx.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp</artifactId>
+            <version>${mcp.sdk.version}</version>
+        </dependency>
+    </dependencies>
+</project>
